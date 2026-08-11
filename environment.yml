@@ -1,0 +1,24 @@
+name: clrdv-workflows
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - bbmap
+  - spades
+  - blast
+  - samtools
+  - seqkit
+  - ragtag
+  - bwa
+  - bcftools
+  - mafft
+  - trimal
+  - raxml-ng
+  - nextstrain-cli
+  - augur
+  - auspice
+  - python>=3.10
+  - scikit-image
+  - matplotlib-base
+  - pandas
+

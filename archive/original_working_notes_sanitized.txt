@@ -1,0 +1,2645 @@
+#adapter trim
+
+#!/bin/bash
+#SBATCH --job-name=trim_plate3
+#SBATCH --ntasks=40
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=2-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+cp /path/to/resource ./
+
+ls *_R1_001.fastq.gz > files.txt
+
+
+#remove everything after _
+sed 's/_R.*//' files.txt > trim.txt
+
+
+eval "$(conda shell.bash hook)"
+conda activate bbtools
+
+mkdir ./trimmed
+
+while IFS= read -r line
+do
+    eee=$(echo "in1=${line}_R1_001.fastq.gz in2=${line}_R2_001.fastq.gz out1=./trimmed/${line}_R1_001.fastq.gz out2=./trimmed/${line}_R2_001.fastq.gz ref=adapters.fa ktrim=r k=23 mink=8 hdist=1 tpe tbo barcodefilter chastityfilter ftm=5")
+    bbduk.sh $eee
+done < trim.txt
+
+
+#RNAviralSPAdes assembly of virus genomes
+
+#!/bin/bash
+#SBATCH --job-name=assemble_plate1
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=7-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+ls *_R1_001.fastq.gz > files.txt
+
+
+#remove everything after _
+sed 's/_R.*//' files.txt > assemble.txt
+
+eval "$(conda shell.bash hook)"
+conda activate spades
+
+
+while IFS= read -r line; do
+rnaviralspades.py -m 400 -t 160 -1 ${line}_R1_001.fastq.gz -2 ${line}_R2_001.fastq.gz -o spades > /dev/null 2>&1
+mv ./spades/contigs.fasta ./${line}_contigs.fasta 
+rm -rf ./spades
+done < assemble.txt
+
+
+conda deactivate
+
+
+ get_species_taxids.sh -n 'cotton leaf roll dwarf virus'
+ 
+ 
+module load blast
+
+update_blastdb.pl --decompress --force --num_threads 16 --quiet ref_viruses_rep_genomes
+
+
+
+module load blast samtools
+
+while IFS= read -r line; do
+aaa=${line%_contigs.fasta}
+bbb=$(echo "$aaa" | grep -o '_S.*_' | sed 's/^.//' | sed 's/[_].*$//')
+mkdir ./$aaa
+blastn -db ref_viruses_rep_genomes -query $line -taxidlist ./clrdv_taxid_list.txt -num_threads 16 -max_target_seqs 1 -max_hsps 1 -outfmt "6 qseqid sseqid stitle qlen slen length mismatch pident" > temp.txt 
+while IFS=$'\t' read -r -a myArray; do
+samtools faidx ${aaa}_contigs.fasta ${myArray[0]} > ./$aaa/${myArray[0]}.fasta
+echo -e "$bbb \t $aaa \t ${myArray[0]} \t ${myArray[1]} \t ${myArray[2]} \t ${myArray[3]} \t ${myArray[4]} \t ${myArray[5]} \t ${myArray[6]} \t ${myArray[7]}" >> results.txt
+done < temp.txt
+rm temp.txt
+done < list.txt
+
+
+
+
+
+#=====
+#summaries
+#======
+
+cd /path/to/resource
+
+#list directories
+ls -d */ > directories.txt
+
+conda activate seqkit 
+
+
+while IFS= read -r line;do
+cd $line
+rm *txt
+cd ..
+done < directories.txt
+rm numbers.txt
+
+
+
+while IFS= read -r line; do
+bbb=$(echo "$line" | grep -o '_S.*_' | sed 's/^.//' | sed 's/[_].*$//')
+cd $line 
+ccc=$(ls *fasta | wc -l)
+ls *fasta > temp.txt
+while IFS= read -r line; do
+seqkit stats $line > tmp.txt
+sed -i '1d' tmp.txt
+awk '{print $1}' tmp.txt > tmp1.txt
+awk '{print $5}' tmp.txt > tmp2.txt
+paste -d'\t' tmp1.txt tmp2.txt > tmp3.txt
+while IFS=$'\t' read -r -a myArray; do
+zzz=$(echo ${myArray[1]})
+zzz1=$(echo "$zzz"| sed 's/,//')
+zzz2=$(($zzz1))
+yyy=5866
+xxx=$(echo ${myArray[0]})
+xcv=90
+bnm=100
+length_percent=$(( $zzz2*100 / $yyy ))
+	if [ "$length_percent" -ge 100 ];then
+    	printf "$xxx \n" >> 100list.txt
+    elif [ "$length_percent" -ge 99 ];then
+    	printf "$xxx \n" >> 99list.txt
+    elif [ "$length_percent" -ge 95 ];then
+    	printf "$xxx \n" >> 95list.txt
+    elif [ "$length_percent" -ge 90 ];then
+    	printf "$xxx \n" >> 90list.txt
+    else
+    	printf "$xxx \n" >> lesslist.txt
+	fi
+done < tmp3.txt
+rm tmp*
+done < temp.txt
+rm temp.txt
+abc=$(cat ./90list.txt | wc -l)
+cvf=$(cat ./95list.txt | wc -l)
+abc1=$(cat ./99list.txt | wc -l)
+bcd=$(cat ./100list.txt | wc -l)
+cd ..
+#echo -e "$bbb \t $ccc \t $abc  \t $cvf \t $abc1 \t $bcd" >> numbers.txt
+printf "$bbb\t$ccc\t$abc\t$cvf\t$abc1\t$bcd \n" >> numbers.txt
+echo "Finished $bbb"
+done < directories.txt
+
+
+#======
+#ragtag
+#======
+
+conda activate ragtag
+
+while IFS= read -r line; do
+cd $line
+cat *fasta > query.fasta
+ragtag.py scaffold /path/to/resource query.fasta
+cd ..
+done < directories.txt
+
+conda deactivate
+
+
+
+while IFS= read -r line;do
+cd $line
+rm *txt
+cd ..
+cd /path/to/resource
+cd $(echo $line)
+cd ./ragtag_output
+rm -rf *split
+cd /path/to/resource
+done < directories.txt
+
+#ls -d */ > directories.txt
+
+
+conda activate seqkit
+
+while IFS= read -r line; do
+cd /path/to/resource $line)/ragtag_output
+seqkit split -s 1 ragtag.scaffold.fasta 
+cd ./ragtag.scaffold.fasta.split
+ls *fasta > temp.txt
+while IFS= read -r line; do
+seqkit stats $line > tmp.txt
+sed -i '1d' tmp.txt
+awk '{print $1}' tmp.txt > tmp1.txt
+awk '{print $5}' tmp.txt > tmp2.txt
+paste -d'\t' tmp1.txt tmp2.txt > tmp3.txt
+while IFS=$'\t' read -r -a myArray; do
+zzz=$(echo ${myArray[1]})
+zzz1=$(echo "$zzz"| sed 's/,//')
+zzz2=$(($zzz1))
+yyy=5866
+xxx=$(echo ${myArray[0]})
+xcv=90
+bnm=100
+length_percent=$(( $zzz2*100 / $yyy ))
+	if [ "$length_percent" -ge 100 ];then
+    	printf "$xxx \n" >> 100list.txt
+    elif [ "$length_percent" -ge 99 ];then
+    	printf "$xxx \n" >> 99list.txt
+    elif [ "$length_percent" -ge 95 ];then
+    	printf "$xxx \n" >> 95list.txt
+    elif [ "$length_percent" -ge 90 ];then
+    	printf "$xxx \n" >> 90list.txt
+    else
+    	printf "$xxx \n" >> lesslist.txt
+	fi
+done < tmp3.txt
+rm tmp*
+done < temp.txt
+rm temp.txt
+asd=$(cat ./90list.txt | wc -l)
+dfg=$(cat ./95list.txt | wc -l)
+ghj=$(cat ./99list.txt | wc -l)
+jkl=$(cat ./100list.txt | wc -l)
+cd /path/to/resource
+#echo -e "$asd \t $dfg \t $ghj \t $jkl" >> numbers2.txt
+printf "$asd\t$dfg\t$ghj\t$jkl \n" >> numbers2.txt
+echo "Finished $bbb"
+done < directories.txt
+
+
+
+paste -d'\t' numbers.txt numbers2.txt  > all_numbers.tsv
+
+
+#extract the assemblies for downloading:
+while IFS= read -r line; do
+aaa=$(echo "$line")
+bbb=$(echo "$line" | grep -o '_S.*_' | sed 's/^.//' | sed 's/[_].*$//')
+mkdir -p /path/to/resource $bbb)/spades
+mkdir /path/to/resource $bbb)/ragtag
+cd /path/to/resource $line)/ragtag_output/ragtag.scaffold.fasta.split
+cat 90list.txt 95list.txt 99list.txt 100list.txt > temp.txt
+while IFS= read -r line; do
+cp $line /path/to/resource $bbb)/ragtag/
+done < temp.txt
+rm temp.txt
+cd /path/to/resource $aaa)/
+cp *.fasta /path/to/resource $bbb)/spades/
+cd /path/to/resource
+done < directories.txt
+
+
+
+#=====
+#HEVD
+#=====
+
+
+NODE_2_length_5859_cov_2097.650976	Cotton leafroll dwarf virus, complete genome	5847
+NODE_162_length_447_cov_5.487654	Cotton leafroll dwarf virus, complete genome	447
+NODE_181_length_431_cov_19.162338	Cotton leafroll dwarf virus, complete genome	432
+
+
+
+
+
+/path/to/resource
+
+
+
+
+
+
+
+
+#!/bin/bash
+#SBATCH --job-name=58
+#SBATCH --ntasks=40
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=1-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+cd /path/to/resource
+
+
+
+
+
+#convert fastq to fasta
+eval "$(conda shell.bash hook)"
+conda activate seqtk
+seqtk seq -A RAPiD-Genomics_F361_UAZ_146203_P003_WA01_i5-507_i7-59_S1_L001-L002_R1_001.fastq.gz > out.fasta
+seqtk seq -A RAPiD-Genomics_F361_UAZ_146203_P003_WA01_i5-507_i7-59_S1_L001-L002_R2_001.fastq.gz >> out.fasta
+conda deactivate
+
+
+#rename headers of the combined fasta from left and right reads as they are identical and will cause problems
+grep ">" out.fasta > headers.txt
+sed 's/>//g' headers.txt > headers1.txt
+sed 's/ /_/g' headers1.txt > headers2.txt
+#sed to replace the original headers with edited headers
+awk 'NR == FNR { o[n++] = $0; next }/^>/ && i < n { $0 = ">" o[i++] } 1' headers2.txt out.fasta > final1.fasta
+rm headers*
+
+
+
+
+
+
+for hmm:
+
+#get headers that contain the search phrase:
+grep -F "coat protein" CLRDV_genbank_protein.fasta > headers.txt
+
+#place fasta sequence on the same line per header
+awk '/^>/ {printf("\n%s\n",$0);next; } { printf("%s",$0);}  END {printf("\n");}' > temp.fasta < CLRDV_genbank_protein.fasta
+mv temp.fasta ./CLRDV_genbank_protein.fasta
+
+#from https://learnmetabarcoding.github.io/LearnMetabarcoding/gettingstarted/cli_bioinformatics/cheatsheet.html
+grep --no-group-separator -A1 -F -f headers.txt CLRDV_genbank_protein.fasta > coat_protein.fasta
+
+grep ">" coat_protein.fasta > headers.txt
+sed 's/>//g' headers.txt > headers1.txt
+sed 's/ /_/g' headers1.txt > headers2.txt
+#sed to replace the original headers with edited headers
+awk 'NR == FNR { o[n++] = $0; next }/^>/ && i < n { $0 = ">" o[i++] } 1' headers2.txt coat_protein.fasta > final.fasta
+rm headers*
+mv final.fasta ./coat_protein.fasta
+
+
+
+
+
+
+
+mafft --auto --maxiterate 1000000 coat_protein.fasta > aligned_coat_protein.fasta
+
+hmmbuild clrdv_cp_hmmfile aligned_coat_protein.fasta
+
+
+
+
+
+
+
+
+
+
+
+
+conda activate hmmer
+
+
+esl-translate final1.fasta > query_protein.fasta
+
+conda deactivate
+conda activate bbtools
+
+
+reformat.sh in=query_protein.fasta out=proteins.fasta addunderscore
+
+
+conda deactivate
+
+
+
+
+#!/bin/bash
+#SBATCH --job-name=clrdv_hevd
+#SBATCH --ntasks=40
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=1-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+cd /path/to/resource
+
+eval "$(conda shell.bash hook)"
+conda activate seqkit
+
+seqkit split -s 10000000 -j 40 proteins.fasta 
+
+conda deactivate
+
+
+
+awk '/^>/ {printf("\n%s\n",$0);next; } { printf("%s",$0);}  END {printf("\n");}' > temp.fasta < proteins.part_005.fasta
+mv temp.fasta ./proteins.part_005.fasta
+
+
+
+#!/bin/bash
+#SBATCH --job-name=clrdv_hevd5
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=4-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+cd /path/to/resource
+
+eval "$(conda shell.bash hook)"
+conda activate hmmer
+
+#hmmpress clrdv_cp_hmmfile
+
+
+hmmscan -o ./direct_output_proteins.part_005.txt --tblout ./table_per_sequence_proteins.part_005.txt --domtblout ./per_domain_proteins.part_005.txt --cpu 80 clrdv_cp_hmmfile proteins.part_005.fasta
+rm direct_output_proteins.part_005.txt
+
+
+
+while IFS= read -r line; do
+awk '{print $5}' $line > ${line}_1_evalue.txt
+awk '{print $6}' $line > ${line}_1_score.txt
+awk '{print $3}' $line > ${line}_1_hits.txt
+paste -d'\t' ${line}_1_hits.txt ${line}_1_evalue.txt ${line}_1_score.txt > temp.txt
+grep '_source=' temp.txt > ${line}_stats.txt
+rm temp*
+done < list.txt
+
+cat *_stats.txt > stats.txt
+awk '{print $1}' stats.txt > temp1.txt
+sed -e "s/_source=/\t/g"  temp1.txt | sed -e "s/_coords/\t/g" > temp2.txt
+awk '{print $2}' temp2.txt > temp3.txt
+awk '{print $2}' stats.txt > temp4.txt
+awk '{print $3}' stats.txt > temp5.txt
+paste -d'\t' temp3.txt temp4.txt temp5.txt > temp6.txt
+sort -k 2 -g temp6.txt | uniq > results.txt
+rm temp*
+
+
+awk '$2 <= .0001' results.txt > temp.txt
+awk '{print $1}' temp.txt > extend.txt
+rm temp*
+
+
+
+
+#=======
+#extension
+#=======
+
+
+#!/bin/bash
+#SBATCH --job-name=clrdv_faidx
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=1-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+module load samtools
+
+
+while IFS= read -r line; do
+samtools faidx final1.fasta $line > ${line}.fasta
+done < extend10.txt
+
+#!/bin/bash
+#SBATCH --job-name=clrdv_extend6
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=4-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+module load contig-extender 
+
+extender_wrapper --threads 160 --min-overlap-lengt 100 --complex-threshold -1 --extend-tolerance 2 --branch-limit 5 --m1 RAPiD-Genomics_F361_UAZ_146203_P003_WA01_i5-507_i7-59_S1_L001-L002_R1_001.fastq.gz --m2 RAPiD-Genomics_F361_UAZ_146203_P003_WA01_i5-507_i7-59_S1_L001-L002_R2_001.fastq.gz A01443:463:HFJWKDRX3:1:2101:15239:34648_1:N:0:ACTTGGCT+CTCCTTAC.fasta --out extended6
+
+
+
+#======================
+#quasi species
+#=====================
+#!/bin/bash
+#SBATCH --job-name=tensqr1
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=7-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+cp /path/to/resource ./
+
+/path/to/resource index NC_014545.fasta
+
+ls /path/to/resource > list.txt
+sed 's/_R1_001.fastq.gz.*//' list.txt > temp.txt
+mv temp.txt ./list.txt
+
+
+while IFS= read -r line; do
+sample=$(echo "$line" | grep -o '_S.*_' | sed 's/^.//' | sed 's/[_].*$//')
+cp ${line}_R1_001.fastq.gz ./left.fastq.gz
+cp ${line}_R2_001.fastq.gz ./right.fastq.gz
+mkdir ./$sample
+/path/to/resource mem NC_014545.fasta left.fastq.gz right.fastq.gz > /path/to/resource
+cd /path/to/resource
+eval "$(conda shell.bash hook)"
+conda activate python3
+PATH=$PATH:/path/to/resource
+export PATH
+ExtractMatrix config
+python3 TenSQR.py config
+conda deactivate
+mv CLRDV* /path/to/resource "$sample")/
+cd /path/to/resource
+rm *gz
+done < list.txt
+
+
+
+#plate2
+
+#!/bin/bash
+#SBATCH --job-name=tensqr2
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=7-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+cp /path/to/resource ./
+
+/path/to/resource index NC_014545.fasta
+
+ls /path/to/resource > list.txt
+sed 's/_R1_001.fastq.gz.*//' list.txt > temp.txt
+mv temp.txt ./list.txt
+
+
+while IFS= read -r line; do
+sample=$(echo "$line" | grep -o '_S.*_' | sed 's/^.//' | sed 's/[_].*$//')
+cp ${line}_R1_001.fastq.gz ./left.fastq.gz
+cp ${line}_R2_001.fastq.gz ./right.fastq.gz
+mkdir ./$sample
+/path/to/resource mem NC_014545.fasta left.fastq.gz right.fastq.gz > /path/to/resource
+cd /path/to/resource
+eval "$(conda shell.bash hook)"
+conda activate python3
+PATH=$PATH:/path/to/resource
+export PATH
+ExtractMatrix config
+python3 TenSQR.py config
+conda deactivate
+mv CLRDV* /path/to/resource "$sample")/
+cd /path/to/resource
+rm *gz
+done < list.txt
+
+
+
+
+#plate3
+
+#!/bin/bash
+#SBATCH --job-name=tensqr3
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=7-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+
+cd /path/to/resource
+
+cp /path/to/resource ./
+
+/path/to/resource index NC_014545.fasta
+
+ls /path/to/resource > list.txt
+sed 's/_R1_001.fastq.gz.*//' list.txt > temp.txt
+mv temp.txt ./list.txt
+
+
+while IFS= read -r line; do
+sample=$(echo "$line" | grep -o '_S.*_' | sed 's/^.//' | sed 's/[_].*$//')
+cp ${line}_R1_001.fastq.gz ./left.fastq.gz
+cp ${line}_R2_001.fastq.gz ./right.fastq.gz
+mkdir ./$sample
+/path/to/resource mem NC_014545.fasta left.fastq.gz right.fastq.gz > /path/to/resource
+cd /path/to/resource
+eval "$(conda shell.bash hook)"
+conda activate python3
+PATH=$PATH:/path/to/resource
+export PATH
+ExtractMatrix config
+python3 TenSQR.py config
+conda deactivate
+mv CLRDV* /path/to/resource "$sample")/
+cd /path/to/resource
+rm *gz
+done < list.txt
+
+
+
+
+
+
+
+
+
+#=========
+rm -rf /path/to/resource
+while IFS= read -r line; do
+cd $line
+ls -d S*/ | sort -V > deleteme.txt
+sed -i "s/\///g" deleteme.txt
+while IFS= read -r line; do
+cd $line
+name=$(echo $line)
+if [ -e CLRDV_ViralSeq.txt ]; then
+	cp CLRDV_ViralSeq.txt /path/to/resource
+else
+	touch /path/to/resource
+fi
+cd ..
+done < deleteme.txt
+rm deleteme.txt
+cd /path/to/resource
+done < directories.txt
+
+cd ./summary
+
+cp /path/to/resource ./
+
+while IFS=$'\t' read -r -a myArray; do
+sample=$(echo "${myArray[0]}" | grep -o '_S.*_' | sed 's/^.//' | sed 's/[_].*$//')
+if [ -e ${sample}_CLRDV_ViralSeq.txt ]; then
+	cp ${sample}_CLRDV_ViralSeq.txt ./${myArray[1]}_quasi_species.fasta
+else
+	echo " No ${sample} found"
+fi 
+done < formatted_clrdv_sample_data.tsv
+
+
+
+
+
+ls *fasta > list.txt
+
+while IFS= read -r line; do
+file=$(echo "$line")
+prefix=$(echo "${line%_quasi_species.fasta}")
+grep 'Viral Quasispecies' $line > headers.txt
+sed -i 's/\_/\t/g' headers.txt
+awk '{print $4}' headers.txt > suffixes.txt
+mv $file ./query.fa
+sed -i 's/Viral/>Viral/g' query.fa
+while IFS= read -r line; do
+echo "${prefix}_$line" >> fasta_header.txt
+#cat fasta_header.txt
+done < suffixes.txt
+awk 'NR == FNR { o[n++] = $0; next } /^>/ && i < n { $0 = ">" o[i++] } 1' fasta_header.txt query.fa > temp.fasta
+mv temp.fasta ./$file
+rm suffix* *header* query.fa
+done < list.txt
+
+
+
+
+
+
+
+#====stats
+
+mkdir -p ./stats/table1
+mkdir ./stats/table2
+
+#table 1
+
+while IFS=$'\t' read -r -a myArray; do
+sample=$(echo "${myArray[0]}" | grep -o '_S.*_' | sed 's/^.//' | sed 's/[_].*$//')
+if [ -e ${sample}_CLRDV_ViralSeq.txt ]; then
+	cp ${sample}_CLRDV_ViralSeq.txt ./stats/table1/${myArray[1]}_quasi_species.fasta
+else
+	echo " No ${sample} found"
+fi 
+done < formatted_clrdv_sample_data.tsv
+
+cd ./stats/table1
+
+
+
+rm *txt
+
+ls *fasta > list.txt
+
+while IFS= read -r line; do
+file=$(echo "$line")
+sed -i 's/Viral/>Viral/g' $file
+echo "${file%_quasi_species.fasta}" > prefix.txt
+prefix=$(echo "${file%_quasi_species.fasta}")
+n_strains=$(grep -c "Viral Quasispecies" $file)
+printf "$prefix\t$n_strains \n" >> table1.tsv
+rm strains* *header* query.fa temp*
+done < list.txt
+
+rm *txt *fasta
+
+
+
+#table2
+
+
+while IFS=$'\t' read -r -a myArray; do
+sample=$(echo "${myArray[0]}" | grep -o '_S.*_' | sed 's/^.//' | sed 's/[_].*$//')
+if [ -e ${sample}_CLRDV_ViralSeq.txt ]; then
+	cp ${sample}_CLRDV_ViralSeq.txt ./stats/table2/${myArray[1]}_quasi_species.fasta
+else
+	echo " No ${sample} found"
+fi 
+done < formatted_clrdv_sample_data.tsv
+
+cd ./stats/table2
+
+rm *txt
+
+ls *fasta > list.txt
+
+while IFS= read -r line; do
+file=$(echo "$line")
+prefix=$(echo "${line%_quasi_species.fasta}")
+grep 'Viral Quasispecies' $line > headers.txt
+sed -i 's/\_/\t/g' headers.txt
+awk '{print $4}' headers.txt > suffixes.txt
+awk '{print $7}' headers.txt > frequencies.txt
+paste -d'_' suffixes.txt frequencies.txt > combined.txt
+mv $file ./query.fa
+sed -i 's/Viral/>Viral/g' query.fa
+while IFS= read -r line; do
+echo "${prefix}_$line" >> fasta_header.txt
+#cat fasta_header.txt
+done < combined.txt
+awk 'NR == FNR { o[n++] = $0; next } /^>/ && i < n { $0 = ">" o[i++] } 1' fasta_header.txt query.fa > temp.fasta
+mv temp.fasta ./$file
+rm suffix* *header* query.fa
+done < list.txt
+
+
+
+rm *txt
+
+
+
+conda activate seqkit
+ls *fasta > list.txt
+
+while IFS= read -r line; do
+file=$(echo "$line")
+seqkit split -s 1 $file
+cd $file.split
+ls *fasta > sublist.txt
+while IFS= read -r line; do
+strain=$(grep ">" $line | sed 's/>//')
+unknown=$(grep -c "*" $line)
+printf "$strain \n" >> /path/to/resource
+printf "$unknown \n" >> /path/to/resource
+done < sublist.txt
+cd ..
+rm -rf *split
+paste -d'\t' strain.txt unknown.txt >> table2.tsv
+rm strain* *header* query.fa temp* unkno*
+done < list.txt
+conda deactivate
+
+rm *txt *fasta
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+grep 'Viral Quasispecies' 19.110_5_AL_quasi_species.fasta > headers.txt
+sed -i 's/\_/\t/g' headers.txt
+awk '{print $4}' headers.txt > suffixes.txt
+
+
+
+
+
+
+
+
+
+
+
+
+
+while IFS= read -r line; do
+sed 's/\_quasi_species.fasta//g' $line > prefix.txt
+grep 'Viral Quasispecies' $line > headers.txt
+sed -i 's/\_/\t/g' headers.txt
+awk '{print $4}' headers.txt > suffix.txt
+mv $line ./query.fa
+paste -d'_'  prefix.txt suffix.txt > fasta_header.txt
+while IFS= read -r line; do
+awk 'NR == FNR { o[n++] = $0; next } /^>/ && i < n { $0 = ">" o[i++] } 1' headers.txt query.fa > temp.fasta
+done < fasta_header.txt
+mv temp.fasta ./$line
+rm headers.txt prefix.txt suffix.txt
+done < list.txt
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+while IFS= read -r line; do 
+sed -i 's/^Viral/>Viral/g' $line
+done < list.txt
+
+while IFS= read -r line; do 
+grep ">" $line > headers.txt
+sed -i 's/ /\_/g' headers.txt
+sed -i 's/\-/\_/g' headers.txt
+sed -i 's/\___/\_/g' headers.txt
+sed -i 's/>//g' headers.txt
+mv $line ./query.fa
+awk 'NR == FNR { o[n++] = $0; next } /^>/ && i < n { $0 = ">" o[i++] } 1' headers.txt query.fa > ${line%.txt}.fasta
+rm query.fa
+done < list.txt
+
+ls *fasta > list.txt
+
+conda activate seqkit
+
+while IFS= read -r line; do
+seqkit split -s 1 $line
+cd ${line}.split
+ls *fasta > list.txt
+while IFS= read -r line; do
+grep ">" $line > header.txt
+echo "${line%.fasta}" > head1.txt
+paste -d'_' header.txt head1.txt > first_merged.txt
+sed -i 's/>//g' first_merged.txt
+mv $line ./query.fa
+awk 'NR == FNR { o[n++] = $0; next } /^>/ && i < n { $0 = ">" o[i++] } 1' first_merged.txt query.fa > $line
+rm query.fa
+done < list.txt
+cd ..
+done < list.txt
+
+conda deactivate
+
+
+
+
+
+ls -d *split > splitlist.txt
+
+mkdir extraction
+
+while IFS= read -r line; do
+cp $line/*fasta /path/to/resource
+done < splitlist.txt
+
+
+
+cat *.fasta > combined.fasta
+conda activate mafft
+
+
+mafft --thread -1 --auto --maxiterate 1000000 combined.fasta > aligned_combined.fasta
+
+
+
+
+==============
+
+sed $'s/[^[:print:]\t]//g' clrdv_sample_data.tsv > temp.txt
+
+
+awk '{print $2}' temp.txt > temp1.txt
+sed -i 's/-/\_/g' temp1.txt
+awk '{print $3}' temp.txt > temp2.txt
+paste -d'_' temp1.txt temp2.txt > temp3.txt
+awk '{print $1}' temp.txt > temp4.txt
+paste -d'\t' temp4.txt temp3.txt > formatted_clrdv_sample_data.tsv
+rm temp*.txt
+
+
+sample=$(echo "$line" | grep -o '_S.*_' | sed 's/^.//' | sed 's/[_].*$//')
+
+===============
+
+
+#!/bin/bash
+#SBATCH --job-name=MN_071395_3
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=7-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+cp /path/to/resource ./
+
+/path/to/resource index MN_071395.fasta
+
+ls /path/to/resource > list.txt
+sed 's/_R1_001.fastq.gz.*//' list.txt > temp.txt
+mv temp.txt ./list.txt
+
+
+while IFS= read -r line; do
+sample=$(echo "$line" | grep -o '_S.*_' | sed 's/^.//' | sed 's/[_].*$//')
+cp ${line}_R1_001.fastq.gz ./left.fastq.gz
+cp ${line}_R2_001.fastq.gz ./right.fastq.gz
+mkdir ./$sample
+/path/to/resource mem MN_071395.fasta left.fastq.gz right.fastq.gz > ./CLRDV_alignment.sam
+eval "$(conda shell.bash hook)"
+conda activate python3
+PATH=$PATH:/path/to/resource
+export PATH
+ExtractMatrix config
+python3 TenSQR.py config
+conda deactivate
+rm *gz *sam
+mv CLRDV* ./$(echo "$sample")/
+done < list.txt
+
+
+
+
+#remove unicode:
+iconv -f utf-8 -t us-ascii -c formatted_clrdv_sample_data.tsv > temp.txt
+
+
+
+
+
+
+#=========
+
+
+#!/bin/bash
+#SBATCH --job-name=denovo_xaa
+#SBATCH --ntasks=40
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=4-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+
+while IFS= read -r line; do
+cat $line > delete.txt
+while IFS=$'\t' read -r -a myArray; do
+file=$(echo "${myArray[0]}" | sed 's/_R1_001.fastq.gz//')
+sample=$(echo "${myArray[1]}")
+mkdir ./$sample
+file1=$(echo "${file}_R1_001.fastq.gz")
+file2=$(echo "${file}_R2_001.fastq.gz")
+cp $file1 ./xaa1.fastq.gz 
+cp $file2 ./xaa2.fastq.gz 
+cd ./$sample
+mv /path/to/resource ./
+cp /path/to/resource ./
+module load samtools
+samtools faidx /path/to/resource $sample > in.fasta
+module unload samtools
+eval "$(conda shell.bash hook)"
+conda activate seqtk
+seqtk size in.fasta > temp.txt
+conda deactivate
+ending=$(awk '{print $2}' temp.txt)
+length="$(($ending-1))"
+/path/to/resource index in.fasta
+/path/to/resource mem in.fasta xaa1.fastq.gz xaa2.fastq.gz > ./CLRDV_alignment.sam
+printf "filename of reference sequence (FASTA) : in.fasta\n" > config
+printf "filname of the aligned reads (sam format) : CLRDV_alignment.sam\n" >> config
+printf "SNV_thres : 0.01\n" >> config
+printf "reconstruction_start : 1\n" >> config
+printf "reconstruction_stop: $ending\n" >> config
+printf "min_mapping_qual : 40\n" >> config
+printf "min_read_length : 100\n" >> config
+printf "max_insert_length : $length\n" >> config
+printf "characteristic zone name : CLRDV\n" >> config
+printf "seq_err (assumed sequencing error rate("%%")) : 0.1\n" >> config
+printf "MEC improvement threshold : 0.0312\n" >> config
+printf "initial population size : 2\n" >> config
+eval "$(conda shell.bash hook)"
+conda activate python3
+PATH=$PATH:/path/to/resource
+export PATH
+ExtractMatrix config
+python3 TenSQR.py config
+conda deactivate
+rm *sam xaa*gz temp.txt in.fasta config in.fasta.* ExtractMatrix ExtractMatrix.cpp ExtractMatrix.o Makefile NC_014545.fasta README TenSQR23config TenSQR.py ZikaVirus_seq.fasta
+cd ..
+done < delete.txt
+done < xaa.txt
+
+
+
+
+
+
+
+
+
+
+
+
+while IFS= read -r line; do
+cat $line > delete.txt
+while IFS=$'\t' read -r -a myArray; do
+file=$(echo "${myArray[0]}" | sed 's/_R1_001.fastq.gz//')
+sample=$(echo "${myArray[1]}")
+mkdir ./$sample
+file1=$(echo "${file}_R1_001.fastq.gz")
+file2=$(echo "${file}_R2_001.fastq.gz")
+cp $file1 ./xaa1.fastq.gz 
+cp $file2 ./xaa2.fastq.gz 
+cd ./$sample
+cp /path/to/resource ./
+cd ..
+done < delete.txt
+done < xaa.txt
+
+
+
+ls -d */ > remove.txt
+while IFS= read -r line; do
+rm -rf $line
+done < remove.txt
+rm remove.txt
+
+grep ">" CLRDV_Captureseq_GenBank_11152023_trimmed.fasta > list.txt
+
+while IFS= read -r line; do
+echo "$line" | sed 's/>//' | sed 's/.$/.txt/' >> test.txt
+done < list.txt
+
+mv test.txt ./trimmed_list.txt
+
+
+split -l 10 trimmed_list.txt
+
+ls x* > list.txt
+
+while IFS= read -r line; do
+mv $line ./${line}.txt
+done < list.txt
+
+rm list.txt
+
+#!/bin/bash
+#SBATCH --job-name=copy
+#SBATCH --ntasks=40
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=2-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+
+cd /path/to/resource
+
+
+cp /path/to/resource ./
+cp /path/to/resource ./
+cp /path/to/resource ./
+
+
+
+
+sed -i 's/>//' headers.txt
+
+awk 'NR == FNR { o[n++] = $0; next }/^>/ && i < n { $0 = ">" o[i++] } 1' headers.txt CLRDV_Captureseq_GenBank_11152023_trimmed.fasta > final.fasta
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+grep ">" /path/to/resource
+
+module load samtools
+
+samtools faidx /path/to/resource 19.110_5_AL_strain1 > MN071395_19.110_5_AL_strain1.fasta
+samtools faidx /path/to/resource 19.110_5_AL_strain1 > MT800932_19.110_5_AL_strain1.fasta
+samtools faidx /path/to/resource 19.110_5_AL_strain1 > NC014545_19.110_5_AL_strain1.fasta
+
+
+
+
+
+conda activate Python2.7
+
+cd /path/to/resource
+
+
+python SDT_Linux64.py 19.110_5_AL_strain1.fasta muscle
+
+
+
+
+
+
+
+grep ">" CLRDV_Captureseq_GenBank_11152023_trimmed.fasta > headers.txt
+
+sed -i 's/-//g' CLRDV_Captureseq_GenBank_11152023.fasta
+
+
+#sed to replace the original headers with edited headers
+awk 'NR == FNR { o[n++] = $0; next }/^>/ && i < n { $0 = ">" o[i++] } 1' headers.txt CLRDV_Captureseq_GenBank_11152023_trimmed.fasta > final.fasta
+
+mv final.fasta ./CLRDV_Captureseq_GenBank_11152023_trimmed.fasta
+
+sed -i 's/|/_/g' CLRDV_Captureseq_GenBank_11152023_trimmed.fasta
+sed -i 's/-/_/g' CLRDV_Captureseq_GenBank_11152023_trimmed.fasta
+sed -i 's/>>/>/g' CLRDV_Captureseq_GenBank_11152023_trimmed.fasta
+
+
+
+
+
+module load samtools
+
+while IFS= read -r line; do
+cp /path/to/resource "${line}_quasi_species.fasta") ./temp.fasta
+samtools faidx temp.fast ${line}_strain1 > MN071395_${line}_strain1.fasta
+echo "MN071395_${line}_strain1" > header.txt
+awk 'NR == FNR { o[n++] = $0; next }/^>/ && i < n { $0 = ">" o[i++] } 1' header.txt MN071395_${line}_strain1.fasta > temp.fasta
+mv temp.fasta ./MN071395_${line}_strain1.fasta
+samtools faidx /path/to/resource ${line}_strain1 > MT800932_${line}_strain1.fasta
+echo "MT800932_${line}_strain1" > header.txt
+awk 'NR == FNR { o[n++] = $0; next }/^>/ && i < n { $0 = ">" o[i++] } 1' header.txt MT800932_${line}_strain1.fasta > temp.fasta
+mv temp.fasta ./MT800932_${line}_strain1.fasta
+samtools faidx /path/to/resource ${line}_strain1 > NC014545_${line}_strain1.fasta
+echo "NC014545_${line}_strain1" > header.txt
+awk 'NR == FNR { o[n++] = $0; next }/^>/ && i < n { $0 = ">" o[i++] } 1' header.txt NC014545_${line}_strain1.fasta > temp.fasta
+mv temp.fasta ./NC014545_${line}_strain1.fasta
+cat *_${line}_strain1.fasta > ${line}_strain1.fasta
+rm MN071395_${line}_strain1.fasta MT800932_${line}_strain1.fasta NC014545_${line}_strain1.fasta temp.fasta
+done < trimmed_list.txt
+
+
+while IFS= read -r line; do
+prefix=$(echo "$line")
+samtools faidx /path/to/resource ${line}_strain1 > MN071395_${line}_strain1.fasta
+echo "MN071395_${line}_strain1" > header.txt
+awk 'NR == FNR { o[n++] = $0; next }/^>/ && i < n { $0 = ">" o[i++] } 1' header.txt MN071395_${line}_strain1.fasta > temp.fasta
+mv temp.fasta ./MN071395_${line}_strain1.fasta
+samtools faidx /path/to/resource ${line}_strain1 > MT800932_${line}_strain1.fasta
+echo "MT800932_${line}_strain1" > header.txt
+awk 'NR == FNR { o[n++] = $0; next }/^>/ && i < n { $0 = ">" o[i++] } 1' header.txt MT800932_${line}_strain1.fasta > temp.fasta
+mv temp.fasta ./MT800932_${line}_strain1.fasta
+samtools faidx /path/to/resource ${line}_strain1 > NC014545_${line}_strain1.fasta
+echo "NC014545_${line}_strain1" > header.txt
+awk 'NR == FNR { o[n++] = $0; next }/^>/ && i < n { $0 = ">" o[i++] } 1' header.txt NC014545_${line}_strain1.fasta > temp.fasta
+mv temp.fasta ./NC014545_${line}_strain1.fasta
+cat *_${line}_strain1.fasta > ${line}_strain1.fasta
+rm MN071395_${line}_strain1.fasta MT800932_${line}_strain1.fasta NC014545_${line}_strain1.fasta temp.fasta
+done < trimmed_list.txt
+
+
+
+
+
+#*****
+awk 'NR==FNR {a[$1]; next} $1 in a'  trimmed_list1.txt stats1.txt 
+
+
+
+#get_progress:
+ls -d */ > remove.txt
+clear
+echo " "
+echo "(1) Number of Quasispecies per sample:"
+while IFS= read -r line; do
+cd ./$line 
+file=$(echo "$line" | sed 's/\///')
+if [ -f "CLRDV_ViralSeq.txt" ]; then
+	files=$(grep -c "strain" CLRDV_ViralSeq.txt)
+else
+	files=NA
+fi
+printf "$file: $files \n" >> /path/to/resource
+echo "$file: $files"
+cd ..
+done < remove.txt
+grep -v "NA" all_data.txt >> /path/to/resource
+grep "NA" all_data.txt >> /path/to/resource
+AL=$(grep -c "AL" positive_results.txt)
+AL_total=$(grep -c "AL" all_data.txt)
+GA=$(grep -c "GA" positive_results.txt)
+GA_total=$(grep -c "GA" all_data.txt)
+FL=$(grep -c "FL" positive_results.txt)
+FL_total=$(grep -c "FL" all_data.txt)
+LA=$(grep -c "LA" positive_results.txt)
+LA_total=$(grep -c "LA" all_data.txt)
+SC=$(grep -c "SC" positive_results.txt)
+SC_total=$(grep -c "SC" all_data.txt)
+TX=$(grep -c "TX" positive_results.txt)
+TX_total=$(grep -c "TX" all_data.txt)
+completed=$(cat remove.txt | wc -l)
+echo " "
+echo "(2) Completed $completed out of 102 samples"
+no_data=$(cat no_file.txt | wc -l)
+echo "(3) Incomplete results (NA) for $no_data samples - not enough computing resources due to sample type."
+echo "(4) Complete results for:"
+echo "                      $AL Alabama out of $AL_total"
+echo "                      $GA Georgia out of $GA_total"
+echo "                      $FL Florida out of $FL_total"
+echo "                      $LA Louisiana out of $LA_total"
+echo "                      $SC South Carolina out of $SC_total"
+echo "                      $TX Texas out of $TX_total"
+echo " "
+rm remove.txt no_file.txt all_data.txt positive_results.txt
+
+
+sh get_progress.sh
+
+
+
+
+
+
+
+#!/bin/bash
+#SBATCH --job-name=denovo_rest
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=7-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+
+while IFS= read -r line; do
+cat $line > rest_denovo_temp.txt
+while IFS=$'\t' read -r -a myArray; do
+file=$(echo "${myArray[0]}" | sed 's/_R1_001.fastq.gz//')
+sample=$(echo "${myArray[1]}")
+mkdir /path/to/resource
+file1=$(echo "${file}_R1_001.fastq.gz")
+file2=$(echo "${file}_R2_001.fastq.gz")
+cp $file1 ./R1.fastq.gz 
+cp $file2 ./R2.fastq.gz
+cd /path/to/resource
+mv /path/to/resource ./
+mv /path/to/resource ./
+module load samtools
+samtools faidx /path/to/resource $sample > in.fasta
+eval "$(conda shell.bash hook)"
+conda activate seqtk
+seqtk size in.fasta > temp.txt
+conda deactivate
+ending=$(awk '{print $2}' temp.txt)
+/path/to/resource index in.fasta
+/path/to/resource mem in.fasta R1.fastq.gz R2.fastq.gz > ./CLRDV_alignment.sam
+eval "$(conda shell.bash hook)"
+conda activate python3
+git clone https://github.com/SoYeonA/TenSQR.git
+mv ./TenSQR/* ./
+rm -rf TenSQR
+printf "filename of reference sequence (FASTA) : in.fasta\n" > config
+printf "filname of the aligned reads (sam format) : CLRDV_alignment.sam\n" >> config
+printf "SNV_thres : 0.01\n" >> config
+printf "reconstruction_start : 1\n" >> config
+printf "reconstruction_stop: $ending\n" >> config
+printf "min_mapping_qual : 40\n" >> config
+printf "min_read_length : 100\n" >> config
+printf "max_insert_length : $ending\n" >> config
+printf "characteristic zone name : CLRDV\n" >> config
+printf "seq_err (assumed sequencing error rate("%%")) : 0.2\n" >> config
+printf "MEC improvement threshold : 0.0312\n" >> config
+printf "initial population size : 5\n" >> config
+sed -i 's/np.int/np.int\_/' TenSQR.py
+sed -i 's/max_ite=2000/max_ite=20000/' TenSQR.py
+make
+echo "Sample is $sample"
+echo "PATH is $PATH"
+ExtractMatrix config
+python3 TenSQR.py config
+rm /path/to/resource 
+rm /path/to/resource
+cd /path/to/resource
+cp /path/to/resource ./
+cp /path/to/resource ./
+rm /path/to/resource
+cp /path/to/resource ./
+python3 clear.py
+conda deactivate
+done < rest_denovo_temp.txt
+cd /path/to/resource
+done < rest.txt
+rm rest_denovo_temp.txt
+
+
+
+
+
+
+
+
+
+
+#get assemblies:
+
+rm -rf /path/to/resource
+
+ls -d */ | sort -V > deleteme.txt
+sed -i "s/\///g" deleteme.txt
+
+mkdir summary
+while IFS= read -r line; do
+cd $line
+name=$(echo $line)
+if [ -e CLRDV_ViralSeq.txt ]; then
+	cp CLRDV_ViralSeq.txt /path/to/resource
+else
+	touch /path/to/resource
+fi
+cd ..
+done < deleteme.txt
+
+cd ./summary
+rm *_no_data*
+
+cp /path/to/resource ./
+
+#while IFS=$'\t' read -r -a myArray; do
+#sample=$(echo "${myArray[1]}")
+#if [ -e ${sample}.fasta ]; then
+#	mv ${sample}.fasta ./${myArray[1]}_quasi_species.fasta
+#else
+#	echo " No ${sample} found"
+#fi 
+#done < formatted_clrdv_sample_data.tsv
+
+rm list.txt
+
+
+ls *fasta > list.txt
+
+while IFS= read -r line; do
+file=$(echo "$line")
+prefix=$(echo "${line%.fasta}")
+grep 'Viral Quasispecies' $line > headers.txt
+sed -i 's/\_/\t/g' headers.txt
+awk '{print $4}' headers.txt > strain.txt
+awk '{print $7}' headers.txt > freq.txt
+paste -d'\_' strain.txt freq.txt > suffixes.txt
+mv $file ./query.fa
+sed -i 's/Viral/>Viral/g' query.fa
+while IFS= read -r line; do
+echo "${prefix}_$line" >> fasta_header.txt
+#cat fasta_header.txt
+done < suffixes.txt
+awk 'NR == FNR { o[n++] = $0; next } /^>/ && i < n { $0 = ">" o[i++] } 1' fasta_header.txt query.fa > temp.fasta
+mv temp.fasta ./$file
+rm suffix* *header* query.fa strain.txt freq.txt
+done < list.txt
+
+
+
+
+#split
+
+ls *fasta > list.txt
+mkdir /path/to/resource
+
+conda activate seqkit
+
+while IFS= read -r line; do
+seqkit split -s 1 $line
+cd ${line}.split
+mv *fasta /path/to/resource
+cd ..
+rm -rf *split
+done < list.txt
+
+conda deactivate
+
+cd /path/to/resource
+
+ls *fasta > list.txt
+
+while IFS= read -r line; do
+new_name=$(grep ">" $line | sed 's/>//')
+mv $line ./${new_name}.fasta
+done < list.txt
+rm list.txt
+
+#==========
+#Nextstrain
+#==========
+
+
+
+#!/bin/bash
+#SBATCH --job-name=next
+#SBATCH --ntasks=40
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=4-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#================ca==============================================
+rm -rf /path/to/resource
+mkdir /path/to/resource
+cd /path/to/resource
+cp /path/to/resource ./
+cp /path/to/resource ./
+
+sh filter.sh
+
+#generate meta data table
+printf "strain\tvirus\tdate\tstate\tcountry\n" > metadata.tsv
+ls *fasta > list.txt
+while IFS= read -r line; do
+strain=$(grep ">" $line | sed 's/>//')
+virus=CLRDV
+country=United_States
+echo "$strain" | sed 's/\./\t/' | sed 's/\_/\t/g' > temp.txt
+while IFS=$'\t' read -r -a myArray; do
+date=$(echo "20${myArray[0]}"-11-05)
+if [ "${myArray[3]}" = AL ]; then
+	state=Alabama
+elif [ "${myArray[3]}" = GA ]; then
+	state=Georgia
+elif [ "${myArray[3]}" = FL ]; then
+	state=Florida
+elif [ "${myArray[3]}" = TX ]; then
+	state=Texas
+elif [ "${myArray[3]}" = LA ]; then
+	state=Louisiana
+else
+	state=South_Carolina
+fi
+printf "$strain\t$virus\t$date\t$state\t$country\n" >> metadata.tsv
+done < temp.txt
+rm temp.txt
+done < list.txt
+
+cat *.fasta > sequences.fasta
+sed -i 's/*//g' sequences.fasta
+
+eval "$(conda shell.bash hook)"
+conda activate mafft
+mafft --genafpair --maxiterate 1000000 --thread -1 sequences.fasta > mafft_sequences.fasta
+cd ..
+
+
+
+cd ..
+rm -rf results
+mkdir results
+
+#cp ./data/sequences.fasta	./results/
+mv ./data/mafft_sequences.fasta ./results/aligned.fasta
+
+eval "$(conda shell.bash hook)"
+conda activate nextstrain
+
+#Index the sequences
+augur index \
+  --sequences data/sequences.fasta \
+  --output results/sequence_index.tsv
+
+#align
+#cp ./data/sequences.fasta ./results/
+
+#augur align \
+ # --sequences results/sequences.fasta \
+  #--output results/aligned.fasta \
+  #--method mafft \
+ # --fill-gaps
+
+
+#Infer a phylogenetic tree from the multi-sequence alignment
+augur tree \
+  --alignment results/aligned.fasta \
+  --method raxml \
+  --output results/tree_raw.nwk \
+  --substitution-model GTR \
+  --nthreads auto
+  
+
+#Get a Time-Resolved Tree
+augur refine \
+  --tree results/tree_raw.nwk \
+  --alignment results/aligned.fasta \
+  --metadata data/metadata.tsv \
+  --output-tree results/tree.nwk \
+  --output-node-data results/branch_lengths.json \
+  --timetree \
+  --coalescent opt \
+  --date-confidence \
+  --date-inference marginal \
+  --no-covariance \
+  --stochastic-resolve
+
+
+
+#Annotate the Phylogeny
+
+	#Reconstruct Ancestral Traits
+augur traits \
+  --tree results/tree.nwk \
+  --metadata data/metadata.tsv \
+  --output-node-data results/traits.json \
+  --columns date state country \
+  --confidence
+
+
+
+	#Infer Ancestral Sequences
+augur ancestral \
+  --tree results/tree.nwk \
+  --alignment results/aligned.fasta \
+  --output-node-data results/nt_muts.json \
+  --output-sequences results/nucleotide-mutations.fasta \
+  --inference joint
+
+
+	#Identify Amino-Acid Mutations
+augur translate \
+  --tree results/tree.nwk \
+  --ancestral-sequences results/nt_muts.json \
+  --reference-sequence config/MT800932.gb \
+  --output results/aa_muts.json 
+  
+
+  
+#Export the results
+augur export v2 \
+  --tree results/tree.nwk \
+  --metadata data/metadata.tsv \
+  --node-data results/branch_lengths.json \
+              results/traits.json \
+              results/nt_muts.json \
+              results/aa_muts.json \
+  --colors config/colors.tsv \
+  --lat-longs config/lat_longs.tsv \
+  --auspice-config config/auspice_config.json \
+  --output auspice/CLRDV_quasispecies.json
+
+#can include description
+
+        
+
+########################filter.sh by <USER>#################################
+eval "$(conda shell.bash hook)"
+conda activate seqkit
+module load samtools
+
+first=$(ls *fasta | wc -l)
+ls *.fasta > list.txt
+
+echo "Working on filtering fasta: "
+while IFS= read -r line; do
+echo "xxcvx" > temp.txt
+cp $line ./query.fasta
+awk 'NR == FNR { o[n++] = $0; next } /^>/ && i < n { $0 = ">" o[i++] } 1' temp.txt query.fasta > temp.fasta
+samtools faidx temp.fasta xxcvx:1-786 > temp1.fasta
+sed -i 's/*//g' temp1.fasta
+number1=$(seqkit stats temp1.fasta | awk 'NF>1{print $NF}' | sed '1d' | sed 's/,//g')
+decimal1=$(($number1 % 3))
+if [[ "$decimal1" == 0 ]]; then
+	echo "ORF0 good for $line" > /dev/null 2>&1
+else
+	rm $line > /dev/null 2>&1
+fi
+samtools faidx temp.fasta xxcvx:158-2086 > temp2.fasta
+sed -i 's/*//g' temp2.fasta
+number2=$(seqkit stats temp2.fasta | awk 'NF>1{print $NF}' | sed '1d' | sed 's/,//g')
+decimal2=$(($number2 % 3))
+if [[ "$decimal2" == 0 ]]; then
+	echo "ORF1 good for $line" > /dev/null 2>&1
+else
+	rm $line > /dev/null 2>&1
+fi
+samtools faidx temp.fasta xxcvx:158-2083 > temp3.fasta
+sed -i 's/*//g' temp3.fasta
+number3=$(seqkit stats temp3.fasta | awk 'NF>1{print $NF}' | sed '1d' | sed 's/,//g')
+decimal3=$(($number3 % 3))
+if [[ "$decimal3" == 0 ]]; then
+	echo "ORF1-2(a) good for $line" > /dev/null 2>&1
+else
+	rm $line > /dev/null 2>&1
+fi
+samtools faidx temp.fasta xxcvx:2086-3372 > temp4.fasta
+sed -i 's/*//g' temp4.fasta
+number4=$(seqkit stats temp4.fasta | awk 'NF>1{print $NF}' | sed '1d' | sed 's/,//g')
+decimal4=$(($number4 % 3))
+if [[ "$decimal4" == 0 ]]; then
+	echo "ORF1-2(b) good for $line" > /dev/null 2>&1
+else
+	rm $line > /dev/null 2>&1
+fi
+samtools faidx temp.fasta xxcvx:3442-3579 > temp5.fasta
+sed -i 's/*//g' temp5.fasta
+number5=$(seqkit stats temp5.fasta | awk 'NF>1{print $NF}' | sed '1d' | sed 's/,//g')
+decimal5=$(($number5 % 3))
+if [[ "$decimal5" == 0 ]]; then
+	echo "ORF3a good for $line" > /dev/null 2>&1
+else
+	rm $line > /dev/null 2>&1
+fi
+samtools faidx temp.fasta xxcvx:3560-4165 > temp6.fasta
+sed -i 's/*//g' temp6.fasta
+number6=$(seqkit stats temp6.fasta | awk 'NF>1{print $NF}' | sed '1d' | sed 's/,//g')
+decimal6=$(($number6 % 3))
+if [[ "$decimal6" == 0 ]]; then
+	echo "ORF3 good for $line" > /dev/null 2>&1
+else
+	rm $line > /dev/null 2>&1
+fi
+samtools faidx temp.fasta xxcvx:3591-4115 > temp7.fasta
+sed -i 's/*//g' temp7.fasta
+number7=$(seqkit stats temp7.fasta | awk 'NF>1{print $NF}' | sed '1d' | sed 's/,//g')
+decimal7=$(($number7 % 3))
+if [[ "$decimal7" == 0 ]]; then
+	echo "ORF4 good for $line" > /dev/null 2>&1
+else
+	rm $line > /dev/null 2>&1
+fi
+samtools faidx temp.fasta xxcvx:3560-5647 > temp8.fasta
+sed -i 's/*//g' temp8.fasta
+number8=$(seqkit stats temp8.fasta | awk 'NF>1{print $NF}' | sed '1d' | sed 's/,//g')
+decimal8=$(($number8 % 3))
+if [[ "$decimal8" == 0 ]]; then
+	echo "ORF3-5 good for $line" > /dev/null 2>&1
+else
+	rm $line
+fi
+rm temp* query.fasta > /dev/null 2>&1
+done < list.txt
+
+last=$(ls *fasta | wc -l)
+
+echo "***** Out of the initial $first files, $last remain."
+
+###############################################################
+
+gps.txt includes sorted and uniq coorditates
+temp.txt is all gps coordinates in listed order
+
+#adding collection_sites column:
+x=0
+while IFS= read -r line; do
+search_word=$(echo "$line")
+x=$(($x+1))
+while IFS= read -r line; do
+if [[ "$search_word" == "$line" ]]; then
+	printf "collection_site_$x\t$line\n" >> $x.tsv
+else
+	printf "\n" >> $x.tsv
+fi
+done < temp.txt
+done < gps.txt
+
+
+paste -d'\t' *tsv > all.tsv
+
+#https://stackoverflow.com/questions/35762785/grep-and-returning-only-column-of-match
+awk '{ for(i = 1; i <= 34; i++) { if ($i ~ /^collection_site_/) print $i } }' all.tsv > 10.txt
+
+check with :
+paste -d'\t' 10.txt temp.txt
+
+#add the header 'collection_site' to 10.txt first
+paste -d'\t' 1.txt 2.txt 3.txt 4.txt 5.txt 6.txt 7.txt 8.txt 9.txt 10.txt 11.txt 12.txt > metadata.tsv
+
+
+
+#!/bin/bash
+#SBATCH --job-name=next
+#SBATCH --ntasks=40
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=1-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#================ca==============================================
+cd /path/to/resource
+
+
+eval "$(conda shell.bash hook)"
+conda activate nextstrain
+
+#Index the sequences
+augur index \
+  --sequences data/sequences.fasta \
+  --output results/sequence_index.tsv
+
+#align
+cp ./data/sequences.fasta ./results/
+
+augur align \
+  --sequences results/sequences.fasta \
+  --output results/aligned.fasta \
+  --method mafft 
+  #--fill-gaps
+
+
+#Infer a phylogenetic tree from the multi-sequence alignment
+augur tree \
+  --alignment results/aligned.fasta \
+  --method raxml \
+  --output results/tree_raw.nwk \
+  --nthreads auto
+  
+
+#Get a Time-Resolved Tree
+augur refine \
+  --tree results/tree_raw.nwk \
+  --alignment results/aligned.fasta \
+  --metadata data/metadata.tsv \
+  --output-tree results/tree.nwk \
+  --output-node-data results/branch_lengths.json \
+  --timetree \
+  --coalescent opt \
+  --date-confidence \
+  --date-inference marginal \
+  --no-covariance \
+  --root oldest \
+  --stochastic-resolve
+
+
+
+#Annotate the Phylogeny
+
+	#Reconstruct Ancestral Traits
+augur traits \
+  --tree results/tree.nwk \
+  --metadata data/metadata.tsv \
+  --output-node-data results/traits.json \
+  --columns country collection_site host\
+  --confidence
+
+
+
+	#Infer Ancestral Sequences
+augur ancestral \
+  --tree results/tree.nwk \
+  --alignment results/aligned.fasta \
+  --output-node-data results/nt_muts.json \
+  --output-sequences results/nucleotide-mutations.fasta \
+  --inference joint
+
+
+	#Identify Amino-Acid Mutations
+augur translate \
+  --tree results/tree.nwk \
+  --ancestral-sequences results/nt_muts.json \
+  --reference-sequence config/MT800932.gb \
+  --output results/aa_muts.json 
+  
+
+  
+#Export the results
+augur export v2 \
+  --tree results/tree.nwk \
+  --metadata data/metadata.tsv \
+  --node-data results/branch_lengths.json \
+              results/traits.json \
+              results/nt_muts.json \
+              results/aa_muts.json \
+  --lat-longs config/lat_longs.tsv \
+  --auspice-config config/auspice_config.json \
+  --output auspice/CLRDV_global.json
+
+#can include description
+ #--colors config/colors.tsv \
+
+
+
+
+param=$(head -n 1 temp4.txt)
+sed '1d' temp4.txt
+sort temp4.txt | uniq > temp.txt
+mv temp.txt ./temp4.txt
+while IFS= read -r line; do
+printf "$param\t$line\t#%02x%02x%02x\n" $((RANDOM%256)) $((RANDOM%256)) $((RANDOM%256)) >> colors.tsv
+done < temp4.txt
+
+
+
+
+#auspice_config.json:
+
+{
+  "title": "Brown Lab Nextstrain build for Cotton Leafroll Dwarf Virus",
+  "maintainers": [
+    {"name": "<USER>", "url": "<PROFILE_URL>"}
+  ],
+  "build_url": "https://github.com/nextstrain/CLRDV",
+  "color_options": {
+    "num_date": {
+      "menuItem": "date",
+      "legendTitle": "Sampling date",
+      "type": "continuous",
+      "key": "num_date"
+    },
+    "host": {
+      "legendTitle": "Host",
+      "key": "host",
+      "menuItem": "host",
+      "type": "discrete"
+    },
+    "continent": {
+    },
+    "country": {
+    }
+  },
+  "geo": [
+    "continent",
+    "country",
+    "state",
+    "county",
+    "city"
+  ],
+  "panels": [
+     "tree",
+     "map",
+     "entropy"
+  ],
+  "display_defaults": {
+    "map_triplicate": true
+  },
+  "filters": [
+   "continent",
+   "country",
+   "host"
+  ]
+}
+
+
+
+DEPRECATED: [config file] 'defaults' has been replaced with 'display_defaults'
+
+DEPRECATED: [config file] 'mapTriplicate' has been replaced with 'map_triplicate'
+
+DEPRECATED: [config file] 'color_options' has been replaced with 'colorings' & the structure has changed.
+
+DEPRECATED: [config file] coloring 'num_date': 'menuItem' has been replaced with 'title'. Using 'menuItem' as 'title'.
+
+DEPRECATED: [config file] coloring 'num_date': 'legendTitle' has been replaced with 'title' & is unused since 'menuItem' is present.
+
+DEPRECATED: [config file] coloring 'host': 'menuItem' has been replaced with 'title'. Using 'menuItem' as 'title'.
+
+DEPRECATED: [config file] coloring 'host': 'legendTitle' has been replaced with 'title' & is unused since 'menuItem' is present.
+
+DEPRECATED: [config file] coloring 'host': type 'discrete' is no longer valid. Please use either 'ordinal', 'categorical' or 'boolean'. This has been automatically changed to 'categorical'.
+
+WARNING: [config file] Trait 'country' is missing type information. We've guessed 'categorical'.
+
+WARNING: [config file] Trait 'collection_site' is missing type information. We've guessed 'categorical'.
+
+DEPRECATED: [config file] 'geo' has been replaced with 'geo_resolutions'. The field is now list of strings, or list of dicts each with format {"key":"country"}
+
+
+
+
+#for publication:
+conda activate nextstrain
+
+#Index the sequences
+augur index \
+  --sequences data/sequences.fasta \
+  --output results/sequence_index.tsv
+
+#align
+mafft --globalpair --maxiterate 1000000 ./data/sequences.fasta > ./results/aligned.fasta
+
+#tree
+raxmlHPC-PTHREADS-AVX2 -T 40 -n 763006 -s results/aligned.fasta -m GTRCAT -p 235813 > RAxML_log.763006
+
+cp RAxML_bestTree.763006 ./results/tree_raw.nwk
+
+
+#Get a Time-Resolved Tree
+augur refine \
+  --tree results/tree_raw.nwk \
+  --alignment results/aligned.fasta \
+  --metadata data/metadata.tsv \
+  --output-tree results/tree.nwk \
+  --output-node-data results/branch_lengths.json \
+  --timetree \
+  --coalescent opt \
+  --date-confidence \
+  --date-inference marginal \
+  --no-covariance \
+  --stochastic-resolve
+
+
+
+#Annotate the Phylogeny
+
+	#Reconstruct Ancestral Traits
+augur traits \
+  --tree results/tree.nwk \
+  --metadata data/metadata.tsv \
+  --output-node-data results/traits.json \
+  --columns country collection_site host\
+  --confidence
+
+
+
+	#Infer Ancestral Sequences
+augur ancestral \
+  --tree results/tree.nwk \
+  --alignment results/aligned.fasta \
+  --output-node-data results/nt_muts.json \
+  --output-sequences results/nucleotide-mutations.fasta \
+  --inference joint
+
+
+	#Identify Amino-Acid Mutations
+augur translate \
+  --tree results/tree.nwk \
+  --ancestral-sequences results/nt_muts.json \
+  --reference-sequence config/MT800932.gb \
+  --output results/aa_muts.json 
+  
+
+  
+#Export the results
+augur export v2 \
+  --tree results/tree.nwk \
+  --metadata data/metadata.tsv \
+  --node-data results/branch_lengths.json \
+              results/traits.json \
+              results/nt_muts.json \
+              results/aa_muts.json \
+  --lat-longs config/lat_longs.tsv \
+  --auspice-config config/auspice_config.json \
+  --output auspice/CLRDV_global.json
+
+
+
+
+
+#=========================
+#no recombinants
+#=============
+#get line from second file based on line in first file:
+#https://stackoverflow.com/questions/19075671/how-do-i-use-shell-variables-in-an-awk-script
+
+awk -F'[\t]' '$1==20_126_14_FL && NF==3' gps
+
+#recursive:
+while IFS= read -r line;do
+awk -v aaa="$line" -F'[\t]' '$1==aaa && NF==3' gps
+done < x
+
+
+
+#https://stackoverflow.com/questions/52585539/how-to-append-a-number-to-the-end-of-duplicated-lines-in-bash-shell-scripting
+#duplicates GPS
+
+#!/bin/bash
+
+declare -A seen
+while read line ; do
+    if ((seen[$line]++)) ; then
+        echo "$line ${seen[$line]}" >> b
+    else
+        echo "$line" >> b
+    fi
+done < num
+
+
+
+
+#================
+#quasispecies assembly using Savage
+#=================
+
+
+#!/bin/bash
+#SBATCH --job-name=savage_xaa
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=7-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+cd /path/to/resource
+eval "$(conda shell.bash hook)"
+conda activate savage
+
+while IFS= read -r line; do
+cd $line
+savage --split 30 -t 160 --min_overlap_len 100 -p1 paired1.fastq -p2 paired2.fastq
+cd ..
+done < xaa
+
+
+
+
+#more nextstrain related
+
+while IFS=$'\t' read -r -a myArray; do
+printf ">${myArray[0]}\n${myArray[1]}\n" >> b
+done < a
+
+
+
+while IFS=$'\t' read -r -a myArray; do
+printf ">${myArray[0]}\n${myArray[1]}\n" >> clrdv_orf5.fasta
+done < c
+
+
+
+
+
+
+
+
+
+
+while IFS= read -r line; do
+grep $line -A 1 clrdv_orf1_2.fasta >> ./orf1_2/sequences.fasta
+done < list
+
+while IFS= read -r line; do
+grep $line metadata.tsv >> ./orf1_2/metadata.tsv
+done < list
+
+
+while IFS= read -r line; do
+grep $line -A 1 clrdv_orf5.fasta >> ./orf5/sequences.fasta
+done < list
+
+while IFS= read -r line; do
+grep $line metadata.tsv >> ./orf5/metadata.tsv
+done < list
+
+
+
+
+
+
+cp -r /path/to/resource ./
+
+
+
+
+while IFS= read -r line; do
+grep $line gps >> gps_1
+done < list
+
+
+
+while IFS= read -r line; do
+grep $line metadata.tsv >> 1
+done < list
+
+
+
+
+
+
+/path/to/resource
+python3 transmission.py | awk '{print $3}' > from
+python3 transmission.py | awk '{print $5}' > to
+paste -d'\t' from to > transmissions.tsv
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+############
+CLRDV new segments analysis
+
+#alignment of global sequences
+mafft --auto --maxiterate 1000000 --thread -1 sequences.fasta > alignment.fasta
+
+conda activate trimal
+trimal -in alignment.fasta -out 1_2264.fasta -selectcols { 2264-5656 }
+
+trimal -in alignment.fasta -out 2265_3962.fasta -selectcols { 0-2263,3962-5656 }
+
+trimal -in alignment.fasta -out 3963_end.fasta -selectcols { 0-3961 }
+
+
+
+
+###############
+BEAST to Nextstrain
+
+augur import beast --mcc data/coalescent_exponential_population.tree --output-tree results/mers.new \
+    --output-node-data results/beast_data.json --most-recent-tip-date +2021
+    
+    
+augur export v2 \
+  --tree results/mers.new \
+  --metadata data/metadata.tsv \
+  --node-data results/beast_data.json \
+  --auspice-config config/auspice_config.json \
+  --lat-longs config/lat_longs.tsv \
+  --output auspice/beast.json
+
+
+#######################
+
+beast2
+
+#!/bin/bash
+#SBATCH --job-name=solemoviridae
+#SBATCH --ntasks=80
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --partition=gpu_standard
+#SBATCH --gres=gpu:nvidia_a100_80gb_pcie_2g.20gb
+#SBATCH --time=10-00:00:00
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+
+cd /path/to/resource
+
+/path/to/resource -Xms64m -Xmx300000m -jar /path/to/resource -beagle_GPU -beagle_order 1,2,3,4 -resume solemoviridae.xml
+
+
+
+
+#!/bin/bash
+#SBATCH --job-name=clrdv_chain1
+#SBATCH --ntasks=80
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --partition=gpu_standard
+#SBATCH --gres=gpu:volta:2
+#SBATCH --time=10-00:00:00
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+/path/to/resource -Xms64m -Xmx300000m -jar /path/to/resource -beagle_GPU -beagle_order 1,2,3,4 -resume bacter_skyline1.xml
+
+
+#!/bin/bash
+#SBATCH --job-name=clrdv_chain1_no_gpu
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=10-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+/path/to/resource -Xms64m -Xmx300000m -jar /path/to/resource -beagle_GPU -beagle_order 1,2,3,4 -resume bacter_skyline1.xml
+
+
+
+#############################
+
+162 whole genomes 1000 bootstrap tree
+
+##############################
+
+#!/bin/bash
+#SBATCH --job-name=CLRDV_162
+#SBATCH --ntasks=80
+#SBATCH --nodes=1
+#SBATCH --mem-per-cpu=5gb
+#SBATCH --time=3-00:00:00
+#SBATCH --partition=standard
+#SBATCH --account=<SLURM_ACCOUNT>
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=<EMAIL>
+#SBATCH --output=%x.%j.out
+#==============================================================
+
+cd /path/to/resource
+
+eval "$(conda shell.bash hook)"
+conda activate mafft
+mafft --auto --maxiterate 10000 --preservecase CLRDV_Captureseq_GenBank_10072024_trimmed.fasta > aligned_162_CLRDV.fasta
+
+eval "$(conda shell.bash hook)"
+conda activate raxml
+raxmlHPC-PTHREADS-SSE3 -T 80 -f a -s aligned_162_CLRDV.fasta -n CLRDV_162 -x 36379 -p 36379 -N 1000 -m GTRGAMMA
+
+
+
+
+########p0 analyses
+
+
+
+mamba activate scikit
+
+head -6 chroma_clade_out > first
+sed -i '1 ' first
+tail -1 chroma_clade_out > last
+sed -i '1 ' last
+cp chroma_clade_out ./copy
+sed -i '1d' copy
+sed -i '1d' copy
+sed -i '1d' copy
+sed -i '1d' copy
+sed -i '1d' copy
+sed -i '1d' copy
+sed -i '$d' copy
+x=0
+while IFS= read -r line; do
+printf "$line\n" > middle
+x=$((x+1))
+cat first middle last > ${x}.nexus
+echo "${x}.nexus done."
+done < copy
+rm copy first middle last
+mkdir -p images
+
+
+for i in *.nexus; do
+figtree -graphic JPEG -width 1000 -height 1000 $i > ./images/${i%.nexus}.jpeg
+echo "${i%.nexus}.jpeg done."
+done
+
+cd images
+
+
+
+
+
+
+
+
+######
+from skimage.segmentation import slic
+from skimage.data import astronaut
+from skimage.color import label2rgb
+from skimage import io
+import matplotlib.pyplot as plt
+
+# Setting the plot size as 15, 15
+plt.figure(figsize=(15,15))
+
+# Sample Image of scikit-image package
+astronaut = io.imread('206.jpeg')
+
+# Applying Simple Linear Iterative
+# Clustering on the image
+# - 50 segments & compactness = 10
+astronaut_segments = slic(astronaut,
+                          n_segments=5,
+                          compactness=20)
+plt.subplot(1,2,1)
+
+# Plotting the original image
+plt.imshow(astronaut)
+plt.subplot(1,2,2)
+
+# Converts a label image into
+# an RGB color image for visualizing
+# the labeled regions. 
+plt.imsave('206_segments.png',label2rgb(astronaut_segments,
+                     astronaut,
+                     kind = 'avg'))
+########
+
+
+
+
+##########
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import data, segmentation, feature, future
+from sklearn.ensemble import RandomForestClassifier
+from functools import partial
+
+full_img = io.imread('206.jpeg')
+
+img = full_img[:900, :900]
+
+# Build an array of labels for training the segmentation.
+# Here we use rectangles but visualization libraries such as plotly
+# (and napari?) can be used to draw a mask on the image.
+training_labels = np.zeros(img.shape[:2], dtype=np.uint8)
+training_labels[:130] = 1
+training_labels[:170, :400] = 1
+training_labels[600:900, 200:650] = 2
+training_labels[330:430, 210:320] = 3
+training_labels[260:340, 60:170] = 4
+training_labels[150:200, 720:860] = 4
+
+sigma_min = 5
+sigma_max = 16
+features_func = partial(
+    feature.multiscale_basic_features,
+    intensity=True,
+    edges=False,
+    texture=True,
+    sigma_min=sigma_min,
+    sigma_max=sigma_max,
+    channel_axis=-1,
+)
+features = features_func(img)
+clf = RandomForestClassifier(n_estimators=50, n_jobs=-1, max_depth=10, max_samples=0.05)
+clf = future.fit_segmenter(training_labels, features, clf)
+result = future.predict_segmenter(features, clf)
+
+fig, ax = plt.subplots(1, 2, sharex=True, sharey=True, figsize=(9, 4))
+ax[0].imshow(segmentation.mark_boundaries(img, result, mode='thick'))
+ax[0].contour(training_labels)
+ax[0].set_title('Image, mask and segmentation boundaries')
+ax[1].imshow(result)
+ax[1].set_title('Segmentation')
+fig.tight_layout()
+
+plt.savefig('xy.png')
+
+
+
+######
+
+import matplotlib.pyplot as plt
+
+from skimage import data
+from skimage.color import rgb2hsv
+
+rgb_img = io.imread('206.jpeg')
+hsv_img = rgb2hsv(rgb_img)
+hue_img = hsv_img[:, :, 0]
+value_img = hsv_img[:, :, 2]
+
+fig, (ax0, ax1, ax2) = plt.subplots(ncols=3, figsize=(8, 2))
+
+ax0.imshow(rgb_img)
+ax0.set_title("RGB image")
+ax0.axis('off')
+ax1.imshow(hue_img, cmap='hsv')
+ax1.set_title("Hue channel")
+ax1.axis('off')
+ax2.imshow(value_img)
+ax2.set_title("Value channel")
+ax2.axis('off')
+
+fig.tight_layout()
+plt.savefig('xyz.png')
+
+
+
+########
+import matplotlib.pyplot as plt
+
+from skimage import data
+from skimage.color import rgb2gray
+
+original = io.imread('206.jpeg')
+grayscale = rgb2gray(original)
+
+fig, axes = plt.subplots(1, 2, figsize=(8, 4))
+ax = axes.ravel()
+
+ax[0].imshow(original)
+ax[0].set_title("Original")
+ax[1].imshow(grayscale, cmap=plt.cm.gray)
+ax[1].set_title("Grayscale")
+
+fig.tight_layout()
+plt.savefig('xyzz.png')
+
+#######
+
+
+from skimage import graph
+from skimage import data, segmentation, color, filters
+from matplotlib import pyplot as plt
+
+
+img = io.imread('206.jpeg')
+gimg = color.rgb2gray(img)
+
+labels = segmentation.slic(img, compactness=30, n_segments=400, start_label=1)
+edges = filters.sobel(gimg)
+edges_rgb = color.gray2rgb(edges)
+
+g = graph.rag_boundary(labels, edges)
+lc = graph.show_rag(
+    labels, g, edges_rgb, img_cmap=None, edge_cmap='viridis', edge_width=1.2
+)
+
+plt.colorbar(lc, fraction=0.03)
+plt.savefig('region_boundaries.png')
+
+
+
+##########
+
+from skimage import data, segmentation, color
+from skimage import graph
+from matplotlib import pyplot as plt
+
+
+img = io.imread('changed206.jpeg')
+
+labels1 = segmentation.slic(img, compactness=30, n_segments=400, start_label=1)
+out1 = color.label2rgb(labels1, img, kind='avg', bg_label=0)
+
+g = graph.rag_mean_color(img, labels1)
+labels2 = graph.cut_threshold(labels1, g, 29)
+out2 = color.label2rgb(labels2, img, kind='avg', bg_label=0)
+
+fig, ax = plt.subplots(nrows=2, sharex=True, sharey=True, figsize=(6, 8))
+
+ax[0].imshow(out1)
+ax[1].imshow(out2)
+
+for a in ax:
+    a.axis('off')
+
+plt.tight_layout()
+
+plt.savefig('RAG.png')
+
+
+
+#######
+from PIL import Image
+import numpy as np
+img = Image.open('206.jpeg')
+img_data = img.load()
+height,width = img.size
+for loop1 in range(height):
+    for loop2 in range(width):
+		r,g,b = img_data[loop1,loop2]
+		if r == g == b:
+			img_data[loop1,loop2] = 255,255,255
+		
+img.save('changed206.jpeg')
+
+
+from contextlib import redirect_stdout
+from PIL import Image
+img = Image.open('206.jpeg')
+img_data = img.load()
+height,width = img.size
+for loop1 in range(height):
+    for loop2 in range(width):
+		r,g,b = img_data[loop1,loop2]
+		print(r,g,b)  
+
+
+python print_rgb.py >> rgb.txt
+
+
+lst = np.array([[0, 255, 0], [0, 0, 0], [255, 0, 255], [255, 0, 0]])
+
+for x in range(0, width):
+    for y in range(0, height):
+        if img[y, x] not in lst:
+            img[y, x] = [255, 255, 255]
+
+
+
+#######
+
+from skimage import data, segmentation, color
+from skimage import graph
+from matplotlib import pyplot as plt
+
+
+img = io.imread('changed206.jpeg')
+
+labels1 = segmentation.slic(img, compactness=30, n_segments=400, start_label=1)
+out1 = color.label2rgb(labels1, img, kind='avg', bg_label=0)
+#fig, ax = plt.subplots(nrows=1, sharex=True, sharey=True, figsize=(6, 8))
+
+
+plt.axis('off')
+plt.imshow(out1)
+plt.savefig('RAG1.jpeg')
+
+
+#########replace colors
+from PIL import Image
+import numpy as np
+img = Image.open('RAG1.jpeg')
+img_data = img.load()
+height,width = img.size
+for loop1 in range(height):
+    for loop2 in range(width):
+		r,g,b = img_data[loop1,loop2]
+		if r == g == b:
+			img_data[loop1,loop2] = 255,255,255
+		
+img.save('RAG2.jpeg')

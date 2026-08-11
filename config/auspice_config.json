@@ -1,0 +1,10 @@
+{
+  "title": "Cotton leafroll dwarf virus",
+  "maintainers": [],
+  "colorings": [
+    {"key": "country", "title": "Country", "type": "categorical"},
+    {"key": "region", "title": "Region", "type": "categorical"}
+  ],
+  "geo_resolutions": ["country", "region"]
+}
+
